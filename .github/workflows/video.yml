@@ -1,0 +1,49 @@
+name: Deneme Videosu
+on:
+  workflow_dispatch:
+    inputs:
+      dua:
+        description: "Dua metni"
+        default: "Allah'ım, bu yeni günü hayırlı ve bereketli eyle. Kalbimize huzur, evimize rızık ver. Âmin."
+jobs:
+  video:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Araçları kur
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg fonts-dejavu
+          python3 -m venv venv
+          venv/bin/pip install pillow
+      - name: Videoyu üret
+        env:
+          DUA: ${{ inputs.dua }}
+        run: |
+          cat > yap.py <<'PY'
+          import os, textwrap
+          from PIL import Image, ImageDraw, ImageFont
+          W, H = 1080, 1920
+          img = Image.new("RGB", (W, H))
+          d = ImageDraw.Draw(img)
+          for y in range(H):
+              t = y / H
+              d.line([(0, y), (W, y)], fill=(int(10+30*t), int(20+50*t), int(60+40*t)))
+          metin = os.environ["DUA"]
+          boyut = 64
+          while True:
+              font = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSerif.ttf", boyut)
+              yazi = "\n".join(textwrap.wrap(metin, int(1500 / boyut)))
+              kutu = d.multiline_textbbox((W/2, H/2), yazi, font=font, anchor="mm", align="center", spacing=24)
+              if (kutu[3] - kutu[1] < 1400 and kutu[2] - kutu[0] < 960) or boyut <= 28:
+                  break
+              boyut -= 4
+          d.multiline_text((W/2, H/2), yazi, font=font, fill="white", anchor="mm", align="center", spacing=24)
+          img.save("kare.png")
+          PY
+          venv/bin/python yap.py
+          ffmpeg -y -loop 1 -i kare.png -t 20 -r 30 -c:v libx264 -pix_fmt yuv420p video.mp4
+      - name: Videoyu indirilebilir yap
+        uses: actions/upload-artifact@v4
+        with:
+          name: deneme-videosu
+          path: video.mp4
