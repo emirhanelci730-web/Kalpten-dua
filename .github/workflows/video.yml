@@ -1,10 +1,6 @@
 name: Deneme Videosu
 on:
   workflow_dispatch:
-    inputs:
-      dua:
-        description: "Dua metni"
-        default: "Allah'ım, bu yeni günü hayırlı ve bereketli eyle. Kalbimize huzur, evimize rızık ver. Âmin."
 jobs:
   video:
     runs-on: ubuntu-latest
@@ -14,14 +10,24 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y ffmpeg fonts-dejavu
           python3 -m venv venv
-          venv/bin/pip install pillow
+          venv/bin/pip install pillow gspread
       - name: Videoyu üret
         env:
-          DUA: ${{ inputs.dua }}
+          GOOGLE_KEY: ${{ secrets.GOOGLE_KEY }}
+          SHEET_ID: ${{ secrets.SHEET_ID }}
         run: |
           cat > yap.py <<'PY'
           import os, textwrap, random
           from PIL import Image, ImageDraw, ImageFont, ImageFilter
+          import json, gspread
+          gc = gspread.service_account_from_dict(json.loads(os.environ["GOOGLE_KEY"]))
+          rows = gc.open_by_key(os.environ["SHEET_ID"].strip()).worksheet("dua havuzu").get_all_values()
+          basliklar = [h.strip().lower() for h in rows[0]]
+          m, dr = basliklar.index("dua metni"), basliklar.index("durum")
+          bekleyen = [r for r in rows[1:] if r[dr].strip().lower() == "bekliyor" and r[m].strip()]
+          if not bekleyen:
+              raise SystemExit("Bekliyor durumunda dua yok.")
+          os.environ["DUA"] = bekleyen[0][m].strip()
           W, H = 1080, 1920
           random.seed(os.environ["DUA"])
           img = Image.new("RGB", (W, H))
