@@ -21,7 +21,7 @@ jobs:
           from PIL import Image, ImageDraw, ImageFont, ImageFilter
           import json, gspread
           gc = gspread.service_account_from_dict(json.loads(os.environ["GOOGLE_KEY"]))
-          rows = gc.open_by_key(os.environ["SHEET_ID"].strip()).worksheet("dua havuzu").get_all_values()
+          rows = gc.open_by_key(os.environ["SHEET_ID"].split("/d/")[-1].split("/")[0].strip()).worksheet("dua havuzu").get_all_values()
           basliklar = [h.strip().lower() for h in rows[0]]
           m, dr = basliklar.index("dua metni"), basliklar.index("durum")
           bekleyen = [r for r in rows[1:] if r[dr].strip().lower() == "bekliyor" and r[m].strip()]
