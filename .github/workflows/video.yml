@@ -1,6 +1,7 @@
 name: Deneme Videosu
 on:
   workflow_dispatch:
+concurrency: yayin
 jobs:
   video:
     runs-on: ubuntu-latest
@@ -10,7 +11,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y ffmpeg fonts-dejavu
           python3 -m venv venv
-          venv/bin/pip install pillow gspread
+          venv/bin/pip install pillow gspread google-api-python-client google-auth
       - name: Videoyu üret
         env:
           GOOGLE_KEY: ${{ secrets.GOOGLE_KEY }}
@@ -28,6 +29,8 @@ jobs:
           if not bekleyen:
               raise SystemExit("Bekliyor durumunda dua yok.")
           os.environ["DUA"] = bekleyen[0][m].strip()
+          satir = next(i for i, r in enumerate(rows) if i > 0 and r is bekleyen[0]) + 1
+          json.dump({"satir": satir, "basliklar": basliklar, "degerler": bekleyen[0]}, open("satir.json", "w"))
           W, H = 1080, 1920
           random.seed(os.environ["DUA"])
           img = Image.new("RGB", (W, H))
@@ -83,6 +86,52 @@ jobs:
           PY
           venv/bin/python yap.py
           ffmpeg -y -loop 1 -framerate 30 -i arka.png -loop 1 -framerate 30 -i yazi.png -filter_complex "[0]scale=2160:3840,zoompan=z='1+0.00012*on':x='iw/2-iw/zoom/2':y='ih-ih/zoom':d=1:s=1080x1920:fps=30[bg];[1]format=rgba,fade=t=in:st=1:d=2:alpha=1[txt];[bg][txt]overlay,fade=t=out:st=19:d=1,format=yuv420p" -t 20 -c:v libx264 video.mp4
+      - name: YouTube'a yükle
+        env:
+          GIZLILIK: private
+          GOOGLE_KEY: ${{ secrets.GOOGLE_KEY }}
+          SHEET_ID: ${{ secrets.SHEET_ID }}
+          YT_CLIENT_ID: ${{ secrets.YT_CLIENT_ID }}
+          YT_CLIENT_SECRET: ${{ secrets.YT_CLIENT_SECRET }}
+          YT_REFRESH_TOKEN: ${{ secrets.YT_REFRESH_TOKEN }}
+        run: |
+          cat > yukle.py <<'PY'
+          import os, json, datetime, gspread
+          from google.oauth2.credentials import Credentials
+          from googleapiclient.discovery import build
+          from googleapiclient.http import MediaFileUpload
+          e = os.environ
+          j = json.load(open("satir.json"))
+          h, v = j["basliklar"], j["degerler"]
+          def al(ad):
+              return v[h.index(ad)].strip() if ad in h and h.index(ad) < len(v) else ""
+          # Tabloya erisim, yuklemeden once kontrol edilir
+          gc = gspread.service_account_from_dict(json.loads(e["GOOGLE_KEY"]))
+          kitap = gc.open_by_key(e["SHEET_ID"].split("/d/")[-1].split("/")[0].strip())
+          havuz, yayinlar = kitap.worksheet("dua havuzu"), kitap.worksheet("yayınlar")
+          kimlik = Credentials(None, refresh_token=e["YT_REFRESH_TOKEN"].strip(),
+              client_id=e["YT_CLIENT_ID"].strip(), client_secret=e["YT_CLIENT_SECRET"].strip(),
+              token_uri="https://oauth2.googleapis.com/token")
+          yt = build("youtube", "v3", credentials=kimlik)
+          temiz = lambda x: x.replace("<", "").replace(">", "")
+          govde = {
+              "snippet": {
+                  "title": temiz(al("video başlığı") or al("dua konusu") or "Kalpten Dua")[:100],
+                  "description": temiz(al("video açıklaması"))[:4500],
+                  "tags": [t.strip() for t in temiz(al("etiketler")).split(",") if t.strip()],
+                  "categoryId": "22"},
+              "status": {"privacyStatus": e["GIZLILIK"], "selfDeclaredMadeForKids": False}}
+          sonuc = yt.videos().insert(part="snippet,status", body=govde,
+              media_body=MediaFileUpload("video.mp4", mimetype="video/mp4", resumable=True)).execute()
+          print("Yuklendi: https://youtu.be/" + sonuc["id"])
+          tarih = datetime.datetime.now(datetime.timezone(datetime.timedelta(hours=3))).strftime("%d.%m.%Y %H:%M")
+          havuz.update_cell(j["satir"], h.index("durum") + 1, "Yüklendi")
+          if "yayın tarihi" in h:
+              havuz.update_cell(j["satir"], h.index("yayın tarihi") + 1, tarih)
+          yayinlar.append_row([al("dua konusu"), al("dua metni"), al("video başlığı"),
+              al("video açıklaması"), al("etiketler"), tarih])
+          PY
+          venv/bin/python yukle.py
       - name: Videoyu indirilebilir yap
         uses: actions/upload-artifact@v4
         with:
